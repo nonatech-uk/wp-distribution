@@ -1,0 +1,86 @@
+/* Parish Distribution Admin Styles */
+
+.parish-dist-destination {
+    margin-bottom: 12px;
+}
+
+.parish-dist-destination:last-child {
+    margin-bottom: 0;
+}
+
+.parish-dist-options {
+    border-left: 2px solid #ddd;
+    padding-left: 12px;
+}
+
+.parish-dist-options .components-checkbox-control {
+    margin-bottom: 4px;
+}
+
+.parish-dist-options .components-checkbox-control:last-child {
+    margin-bottom: 0;
+}
+
+/* Settings page tabs */
+.nav-tab-wrapper {
+    margin-bottom: 20px;
+}
+
+/* Connection status indicators */
+.parish-dist-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+}
+
+.parish-dist-status.connected {
+    background: #d4edda;
+    color: #155724;
+}
+
+.parish-dist-status.disconnected {
+    background: #f8d7da;
+    color: #721c24;
+}
+
+.parish-dist-status .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    margin-right: 4px;
+}
+
+/* Distribution log */
+.parish-dist-log {
+    max-height: 300px;
+    overflow-y: auto;
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+    padding: 10px;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.parish-dist-log-entry {
+    padding: 4px 0;
+    border-bottom: 1px solid #eee;
+}
+
+.parish-dist-log-entry:last-child {
+    border-bottom: none;
+}
+
+.parish-dist-log-entry.success {
+    color: #155724;
+}
+
+.parish-dist-log-entry.error {
+    color: #721c24;
+}
+
+.parish-dist-log-entry .time {
+    color: #666;
+    margin-right: 8px;
+}
