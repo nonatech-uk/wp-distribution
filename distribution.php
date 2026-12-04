@@ -3,7 +3,8 @@
  * Plugin Name: Distribution
  * Plugin URI: https://github.com/nonatech-uk/wp-distribution
  * Description: Modular content distribution system for WordPress posts to multiple destinations
- * Version: 1.0.0
+ * Version: 1.1.0
+ * Update URI: https://github.com/nonatech-uk/wp-distribution
  * Author: NonaTech Services Ltd
  * License: GPL v2 or later
  * Text Domain: distribution
@@ -13,7 +14,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('PARISH_DIST_VERSION', '1.0.0');
+define('PARISH_DIST_VERSION', '1.1.0');
 define('PARISH_DIST_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('PARISH_DIST_PLUGIN_URL', plugin_dir_url(__FILE__));
 

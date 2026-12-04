@@ -28,7 +28,9 @@ class Parish_Distribution {
         add_action('init', array($this, 'allow_destination_registration'), 5);
         add_action('enqueue_block_editor_assets', array($this, 'enqueue_editor_assets'));
         add_action('rest_api_init', array($this, 'register_rest_routes'));
-        add_action('transition_post_status', array($this, 'handle_publish'), 10, 3);
+        // wp_after_insert_post fires after meta/terms are saved (incl. block editor REST saves),
+        // and gives us the pre-update post so we only distribute on a genuine first publish.
+        add_action('wp_after_insert_post', array($this, 'handle_publish'), 10, 4);
     }
 
     /**
@@ -88,7 +90,7 @@ class Parish_Distribution {
             'type' => 'boolean',
             'default' => true,
             'auth_callback' => function() {
-                return current_user_can('edit_posts');
+                return current_user_can('publish_posts');
             },
         ));
 
@@ -195,44 +197,71 @@ class Parish_Distribution {
     }
 
     /**
-     * Handle post publish transition
+     * Handle post publish.
+     *
+     * Runs on wp_after_insert_post. Distributes only when a post moves INTO 'publish'
+     * from another status (never on publish -> publish updates), never for
+     * password-protected posts, and each destination at most once per post
+     * (guarded by its _parish_dist_<id>_at meta plus an atomic lock).
      */
-    public function handle_publish($new_status, $old_status, $post) {
-        // Only handle posts
-        if ($post->post_type !== 'post') {
+    public function handle_publish($post_id, $post, $update = false, $post_before = null) {
+        static $running = false;
+        if ($running) {
             return;
         }
 
-        // Only on publish
-        if ($new_status !== 'publish') {
+        $post = get_post($post_id);
+        if (!$post || $post->post_type !== 'post' || $post->post_status !== 'publish') {
             return;
         }
 
-        // Check website toggle - if disabled, set to draft
+        // Only on a real transition into publish
+        if ($post_before instanceof WP_Post && $post_before->post_status === 'publish') {
+            return;
+        }
+
+        if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
+            return;
+        }
+
+        // Never distribute password-protected content
+        if (!empty($post->post_password)) {
+            return;
+        }
+
+        $running = true;
+        try {
+            $this->distribute($post);
+        } finally {
+            $running = false;
+        }
+    }
+
+    private function distribute($post) {
+        // Check website toggle - if disabled, set to draft (distribution-only post)
         $publish_website = get_post_meta($post->ID, '_parish_dist_website', true);
         if ($publish_website === '0' || $publish_website === false) {
-            // Remove hook to prevent infinite loop
-            remove_action('transition_post_status', array($this, 'handle_publish'), 10);
-
             wp_update_post(array(
                 'ID' => $post->ID,
                 'post_status' => 'draft',
             ));
-
-            add_action('transition_post_status', array($this, 'handle_publish'), 10, 3);
         }
 
-        // Collect enabled destinations
+        // Collect enabled destinations that have not already been sent
         $enabled_destinations = array();
         foreach ($this->destinations as $id => $dest) {
             $enabled = get_post_meta($post->ID, '_parish_dist_' . $id, true);
-            if ($enabled) {
-                $options = get_post_meta($post->ID, '_parish_dist_' . $id . '_opts', true);
-                $enabled_destinations[$id] = array(
-                    'destination' => $dest,
-                    'options' => $options ? $options : array(),
-                );
+            if (!$enabled) {
+                continue;
             }
+            if (get_post_meta($post->ID, '_parish_dist_' . $id . '_at', true)) {
+                continue; // already distributed to this destination
+            }
+            $options = get_post_meta($post->ID, '_parish_dist_' . $id . '_opts', true);
+            $enabled_destinations[$id] = array(
+                'destination' => $dest,
+                'options' => $options ? $options : array(),
+            );
         }
 
         if (empty($enabled_destinations)) {
@@ -245,16 +274,28 @@ class Parish_Distribution {
         // Call individual destination handlers
         foreach ($enabled_destinations as $id => $data) {
             $dest = $data['destination'];
-            if (is_callable($dest['publish_callback'])) {
-                $result = call_user_func($dest['publish_callback'], $post->ID, $data['options']);
+            if (!is_callable($dest['publish_callback'])) {
+                continue;
+            }
 
-                // Store result if returned
-                if (is_array($result)) {
-                    if (isset($result['external_id'])) {
-                        update_post_meta($post->ID, '_parish_dist_' . $id . '_id', $result['external_id']);
-                    }
-                    update_post_meta($post->ID, '_parish_dist_' . $id . '_at', current_time('mysql'));
+            // Atomic per-destination lock: add_post_meta with $unique fails if it already exists,
+            // so two concurrent saves can't both send.
+            $lock_key = '_parish_dist_' . $id . '_lock';
+            if (!add_post_meta($post->ID, $lock_key, time(), true)) {
+                continue;
+            }
+
+            $result = call_user_func($dest['publish_callback'], $post->ID, $data['options']);
+
+            if (is_array($result)) {
+                if (isset($result['external_id'])) {
+                    update_post_meta($post->ID, '_parish_dist_' . $id . '_id', $result['external_id']);
                 }
+                update_post_meta($post->ID, '_parish_dist_' . $id . '_at', current_time('mysql'));
+                // keep the lock: it marks the destination as done
+            } else {
+                // Failed (WP_Error) - release the lock so a later publish can retry
+                delete_post_meta($post->ID, $lock_key);
             }
         }
     }
